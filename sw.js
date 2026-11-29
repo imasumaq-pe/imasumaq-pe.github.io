@@ -1,7 +1,12 @@
 // Guarda la app en el equipo para que abra sin internet. Cada versión nueva reemplaza a la anterior
 // (las fotos guardadas, en 'fotos-imasumaq', se conservan).
-const V = 'imasumaq-7fb28d9313';
+const V = 'imasumaq-3d9f496af9';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icono-192.png', './icono-512.png', './icono-mask.png'];
+// Tocar un aviso abre la app (o la trae al frente si ya está abierta)
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : clients.openWindow('./')));
+});
 self.addEventListener('install', e => {
   // cache: 'reload' = trae los archivos frescos del servidor (no la copia vieja del navegador)
   e.waitUntil(caches.open(V).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -59,6 +59,31 @@ window.ES_APP = true;
       setChangeHandler: function (f) { window.addEventListener('popstate', function (e) { f({ state: e.state }); }); }
     }
   } };
+  // Una sola ventana: si la app ya está abierta, la nueva pestaña lo avisa y trata de cerrarse; la que estaba abierta pasa al frente.
+  try {
+    var canal = new BroadcastChannel('imasumaq-ventana'), yo = Math.random().toString(36).slice(2), recien = true, tapada = false;
+    var tapar = function (txt, sub) {
+      var poner = function () {
+        if (document.getElementById('una-ventana')) return;
+        var d = document.createElement('div'); d.id = 'una-ventana';
+        d.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(250,246,248,.97);font-family:system-ui,-apple-system,Segoe UI,sans-serif;text-align:center');
+        d.innerHTML = '<div style="max-width:360px"><div style="font-size:20px;font-weight:700;color:#2a1a24;margin-bottom:8px">' + txt + '</div><div style="font-size:15px;color:#6b5e66;line-height:1.45;margin-bottom:22px">' + sub + '</div>' +
+          '<button id="una-usar" style="font:inherit;font-size:15px;font-weight:600;padding:12px 20px;border-radius:12px;border:1px solid #d8c7d1;background:#fff;color:#6A1B4D;cursor:pointer">Usar esta ventana</button></div>';
+        document.body.appendChild(d); tapada = true;
+        document.getElementById('una-usar').onclick = function () { d.remove(); tapada = false; canal.postMessage({ t: 'tomo', de: yo }); };
+      };
+      if (document.body) poner(); else document.addEventListener('DOMContentLoaded', poner);
+    };
+    canal.onmessage = function (e) {
+      var m = e.data || {}; if (m.de === yo) return;
+      if (m.t === 'hola' && !tapada) { canal.postMessage({ t: 'aqui', de: yo }); try { window.focus(); } catch (x) { } }
+      else if (m.t === 'aqui' && recien && !tapada) { recien = false; try { window.close(); } catch (x) { } setTimeout(function () { tapar('ImaSumaq ya está abierta', 'La tienes en otra ventana o pestaña. Puedes cerrar esta.'); }, 250); }
+      else if (m.t === 'tomo') tapar('La app se abrió en otra ventana', 'Para no anotar dos veces lo mismo, usa solo una.');
+    };
+    canal.postMessage({ t: 'hola', de: yo });
+    setTimeout(function () { recien = false; }, 2000);
+  } catch (e) { }
+  if ('launchQueue' in window) { try { launchQueue.setConsumer(function () { try { window.focus(); } catch (e) { } }); } catch (e) { } }
   // Actualizaciones: busca versión nueva al abrir y cada 30 min; cuando llega, recarga sola (si no estás llenando algo).
   if ('serviceWorker' in navigator) {
     var habiaVersion = !!navigator.serviceWorker.controller, recargada = false;
@@ -617,6 +642,25 @@ tr.tc-Atrasado td:first-child{box-shadow:inset 3px 0 0 var(--er)}
 .tc-pie{display:flex;gap:26px;justify-content:flex-end;padding:12px 18px;font-size:13.5px;color:var(--tx2);background:var(--relleno,var(--grbg));font-variant-numeric:tabular-nums}
 .tc-pie span:first-child{margin-right:auto}
 .tc-pie b{color:var(--tx);font-size:14.5px}
+/* v36 · Lo que ya volvió se ve apagado (gris) y separado; lo que está afuera queda firme y con color */
+.tc-cab td{border-top:0}
+tbody.g-fin .tc-cab td{padding-top:20px!important}
+tbody.g-fin tr.tr td{color:var(--tx2);background:var(--relleno,var(--grbg))}
+tbody.g-fin .tc-nom,tbody.g-fin .tc-f,tbody.g-fin .tc-tot{font-weight:500;color:var(--tx2)}
+tbody.g-fin .pill,tbody.g-fin .tg{background:transparent;color:var(--tx2);box-shadow:inset 0 0 0 1px var(--bd2)}
+tbody.g-fin .thumb{filter:grayscale(1);opacity:.55}
+tbody.g-fin tr.tr:hover td{background:var(--acbg)}
+.g-afu .tc-cab span{color:var(--bl)}.g-afu .tc-cab b{background:var(--blbg);color:var(--bl)}
+.g-res .tc-cab span{color:var(--wa)}.g-res .tc-cab b{background:var(--wabg);color:var(--wa)}
+.tp-pr{display:flex;align-items:center;gap:10px;min-width:0}
+table.tc .tp-pr .thumb{width:40px;height:50px;min-width:40px;border-radius:9px;object-fit:cover;margin:0}
+table.tc .tp-pr .thumb.vacia{display:grid;place-items:center}
+.tc-nom.tp-n{text-transform:none}.tc-nom.tp-n::first-letter{text-transform:uppercase}
+.tp-tx{min-width:0}
+.thumb.vacia.tinte{background:color-mix(in srgb,var(--t) 15%,var(--card));color:var(--t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t) 22%,transparent)}
+.thumb.vacia.tinte .i{opacity:1}
+.grupo.g-fin .fila{opacity:.62}
+.grupo.g-fin .fila .pill{background:transparent;box-shadow:inset 0 0 0 1px var(--bd2);color:var(--tx2)}
 /* v32 · Paso 2: fechas en botones parejos */
 .q2{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:22px 0 9px;font-size:15px;font-weight:700;color:var(--tx)}
 .paso2>.q2:first-child{margin-top:4px}
@@ -926,10 +970,15 @@ const obsFotos = window.IntersectionObserver ? new IntersectionObserver(es => es
 function vigilarFotos() { document.querySelectorAll('img[data-fid]:not([data-v])').forEach(img => { img.dataset.v = '1'; if (obsFotos) obsFotos.observe(img); else cargarMini(img); }); }
 new MutationObserver(() => { clearTimeout(S._tFotos); S._tFotos = setTimeout(vigilarFotos, 30); }).observe(document.body, { childList: true, subtree: true });
 function fotoPorGoogle(img, id) { img.onerror = null; img.src = VACIA; img.dataset.fid = id; vigilarFotos(); }
-function miniatura(url) {
+// Sin foto: un cuadro suave del color de la prenda (rojo, azul…) en vez de un hueco gris
+const COLORES_PRENDA = [['guinda|vino|burdeo', '#7a1f3d'], ['rojo|carmes', '#d0344c'], ['rosa|fucsia|magenta', '#d9658f'], ['celeste|turquesa', '#3f9fd8'], ['azul|marino', '#3557a8'],
+  ['verde|esmeralda|menta', '#2f8a58'], ['amarill|mostaza', '#c99a12'], ['dorad|oro', '#b8901f'], ['naranja|coral', '#d9702a'], ['morad|lila|lavanda|violeta', '#7d4fbf'],
+  ['platead|plata|gris', '#7c8794'], ['negr', '#2b2b2e'], ['beige|nude|crema|perla|marfil|champ', '#a88a63'], ['blanc', '#9a9a9a'], ['marr|chocolate|caf', '#7a5232']];
+function tintePrenda(p) { const t = norm(p ? (p.color || '') + ' ' + (p.nombre || '') : ''); const c = t && COLORES_PRENDA.find(x => new RegExp(x[0]).test(t)); return c ? c[1] : ''; }
+function miniatura(url, p) {
   if (esData(url)) return `<img class="thumb" src="${url}" alt="Foto de la prenda">`;
   const id = driveId(url);
-  if (!id) return `<div class="thumb vacia">${ic('vestido')}</div>`;
+  if (!id) { const t = tintePrenda(p); return `<div class="thumb vacia${t ? ' tinte' : ''}"${t ? ` style="--t:${t}"` : ''}>${ic('vestido')}</div>`; }
   const listo = S.fotoUrl['m:' + id] || S.fotoUrl['g:' + id];
   if (listo) return `<img class="thumb" src="${listo}" alt="Foto de la prenda">`;
   if (window.ES_APP) return `<img class="thumb" src="${VACIA}" data-fid="${id}" alt="Foto de la prenda">`;
@@ -1457,6 +1506,69 @@ function setDatos(d, sinCopia) {
   S.ix = ix;
   $('titulo').textContent = d.config.negocio || 'Alquileres';
   if (!sinCopia || !S.cola || !S.cola.length) { try { localStorage.setItem('alq_datos', JSON.stringify(d)); } catch (e) { } }
+  clearTimeout(S._tAviso); S._tAviso = setTimeout(avisosEquipo, 1500);
+}
+// ─────────── avisos en la barra de notificaciones (de este equipo) ───────────
+// Salen mientras la app está abierta o minimizada. Cada aviso sale una vez al día (o de nuevo si aparece alguien más).
+function avisosPosibles() { return !!window.ES_APP && 'Notification' in window; }
+function avisosActivos() { try { return avisosPosibles() && Notification.permission === 'granted' && localStorage.getItem('alq_avisos') === '1'; } catch (e) { return false; } }
+async function mostrarAviso(titulo, cuerpo, tag) {
+  const op = { body: cuerpo, tag: 'imasumaq-' + tag, icon: 'icono-192.png', badge: 'icono-192.png', renotify: true };
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) { await reg.showNotification(titulo, op); return; } } catch (e) { }
+  try { new Notification(titulo, op); } catch (e) { }
+}
+function avisosEquipo(forzar) {
+  if (!S.d || !avisosActivos()) return;
+  const h = hoy(), A = S.d.alquileres, nom = a => String(a.clienta || '').trim().split(/\s+/)[0];
+  const atr = A.filter(a => a.estado === 'Entregado' && a.pactada < h), vuel = A.filter(a => a.estado === 'Entregado' && a.pactada === h), ent = A.filter(a => a.estado === 'Reservado' && a.salida <= h);
+  const avisar = (tipo, L, titulo, cuerpo) => {
+    if (!L.length) return;
+    const k = 'alq_av_' + tipo, v = h + ':' + L.map(a => a.id).sort().join(',');
+    let antes = ''; try { antes = localStorage.getItem(k) || ''; } catch (e) { }
+    if (!forzar && antes === v) return;
+    try { localStorage.setItem(k, v); } catch (e) { }
+    mostrarAviso(titulo, cuerpo, tipo);
+  };
+  avisar('atr', atr, `🔴 ${atr.length} ${atr.length === 1 ? 'alquiler atrasado' : 'alquileres atrasados'} (mora)`,
+    atr.map(a => `${nom(a)}: ${dias(a.pactada, h)} ${dias(a.pactada, h) === 1 ? 'día' : 'días'} tarde${a.saldo > 0 ? ', debe ' + money(a.saldo) : ''}`).join('\n'));
+  const hoyL = vuel.concat(ent);
+  avisar('hoy', hoyL, `📅 Para hoy: ${hoyL.length} ${hoyL.length === 1 ? 'pendiente' : 'pendientes'}`,
+    vuel.map(a => `${nom(a)} devuelve hoy`).concat(ent.map(a => `Entregar a ${nom(a)}`)).join('\n'));
+}
+async function activarAvisosEquipo() {
+  if (!avisosPosibles()) { toast('Este navegador no permite avisos. Usa la app instalada (Chrome).', true, 7000); return; }
+  let p = Notification.permission;
+  if (p !== 'granted') p = await Notification.requestPermission();
+  if (p !== 'granted') { toast('No diste permiso. En Chrome: candado junto a la dirección → Notificaciones → Permitir.', true, 9000); render(); return; }
+  try { localStorage.setItem('alq_avisos', '1'); localStorage.removeItem('alq_av_atr'); localStorage.removeItem('alq_av_hoy'); } catch (e) { }
+  mostrarAviso('✅ Avisos activados', 'Aquí te avisaré de atrasos, entregas y devoluciones de hoy.', 'prueba');
+  setTimeout(() => avisosEquipo(true), 1200);
+  toast('Avisos activados en este equipo'); render();
+}
+function apagarAvisosEquipo() { try { localStorage.setItem('alq_avisos', '0'); } catch (e) { } toast('Avisos apagados en este equipo'); render(); }
+setInterval(() => avisosEquipo(), 30 * 60 * 1000);
+// ─────────── avisos por Telegram (llegan aunque la app esté cerrada) ───────────
+function bloqueTelegram() {
+  const bot = S.d && S.d.telegram;
+  if (bot) return `<div class="note" style="background:var(--okbg);color:var(--ok)">${ic('check')} Conectado con <b>@${esc(bot)}</b>. Cada día a las ${esc(cfg().hora_aviso)}:00 te llega el resumen de atrasos, entregas y devoluciones.</div>
+    <div class="g2" style="margin-top:8px"><button class="btn2" onclick="telegram('probarTelegram')">Mandar aviso ahora</button><button class="btn2" style="color:var(--er)" onclick="confirmar('¿Desconectar Telegram?', 'Dejarán de llegarte los avisos por Telegram.', () => telegram('desconectarTelegram'))">Desconectar</button></div>`;
+  return `<ol class="pasos" style="margin-top:6px"><li>En Telegram busca <b>@BotFather</b>, escríbele <b>/newbot</b> y ponle un nombre (por ejemplo «Avisos ImaSumaq»).</li>
+    <li>BotFather te da una <b>clave</b> larga (como 123456:AAH…). Cópiala y pégala aquí.</li>
+    <li>Abre tu bot nuevo y toca <b>Iniciar</b>.</li><li>Toca <b>Conectar</b>.</li></ol>
+    <input id="tg-k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Clave del bot">
+    <button class="btn2 w" style="margin-top:8px" onclick="telegram('conectarTelegram', $('tg-k').value)">Conectar</button>
+    <div class="mut" style="margin-top:6px">La clave solo la ve tu Google; no se guarda en el Sheet.</div>`;
+}
+async function telegram(fn, arg) {
+  if (navigator.onLine === false) { toast('Necesitas internet para esto.', true); return; }
+  cargando(true, '');
+  try {
+    const r = arg === undefined ? await llamar(fn) : await llamar(fn, arg);
+    if (fn === 'conectarTelegram' && r && !r.listo) { toast(`Falta un paso: abre @${r.bot} en Telegram, toca Iniciar y vuelve a tocar Conectar.`, true, 10000); return; }
+    toast(fn === 'conectarTelegram' ? '✅ Telegram conectado. Revisa tu Telegram.' : fn === 'probarTelegram' ? 'Aviso enviado a tu Telegram' : 'Telegram desconectado', false, 6000);
+    const d = await llamar('getDatos'); if (d) setDatos(d); render();
+  } catch (e) { toast(String(e && e.message || e).replace(/^(Error|Exception):\s*/, ''), true, 9000); }
+  finally { cargando(false); }
 }
 function estadoVis(a) { return a.estado === 'Entregado' && a.pactada < hoy() ? 'Atrasado' : a.estado; }
 function pill(e) { return `<span class="pill p-${esc(e)}">${esc(ROT[e] || e)}</span>`; }
@@ -1697,7 +1809,7 @@ function estantePrendas() {
   const n = {}; S.d.detalle.forEach(d => { n[d.codigo] = (n[d.codigo] || 0) + 1; });
   const L = S.d.prendas.filter(p => p.estado !== 'Baja').sort((x, y) => (n[y.id] || 0) - (n[x.id] || 0) || String(x.nombre).localeCompare(String(y.nombre))).slice(0, 12);
   if (!L.length) return '';
-  return `<section class="estante"><div class="cab"><h2>Las más pedidas</h2><button onclick="S.pf='Todas';S.porden='pedidas';ir('prendas')">Ver todas</button></div><div class="fila-h">${L.map(p => `<button class="tile" onclick="ir('prenda',${q(p.id)})">${miniatura(p.foto)}<b>${esc(p.nombre)}</b><span>${p.estado === 'Disponible' ? money(p.precio) + ' · libre' : esc(p.estado)}</span></button>`).join('')}</div></section>`;
+  return `<section class="estante"><div class="cab"><h2>Las más pedidas</h2><button onclick="S.pf='Todas';S.porden='pedidas';ir('prendas')">Ver todas</button></div><div class="fila-h">${L.map(p => `<button class="tile" onclick="ir('prenda',${q(p.id)})">${miniatura(p.foto, p)}<b>${esc(p.nombre)}</b><span>${p.estado === 'Disponible' ? money(p.precio) + ' · libre' : esc(p.estado)}</span></button>`).join('')}</div></section>`;
 }
 function irFiltro(f) { S.filtro = f; S.q = ''; S.mes = ''; ir('lista'); }
 
@@ -2234,6 +2346,7 @@ function filasTabla() {
 function pintarResultados() {
   const box = $('res'); if (!box) return;
   if (esAncha() && S.modo !== 'prenda') { box.innerHTML = tablaClara(filtrados()); return; }
+  if (esPC() && S.modo === 'prenda' && esAncha()) { box.innerHTML = tablaPrendas(filtrados()); return; }
   if (esPC() && S.modo === 'prenda') {
     const T = filasTabla();
     if (!T.filas.length) { box.innerHTML = '<div class="empty">Sin resultados.</div>'; return; }
@@ -2277,6 +2390,32 @@ function tablaClara(L) {
     ${G.filter(g => B[g[0]]).map(g => `<tbody class="g-${g[0]}"><tr class="tc-cab"><td colspan="7"><span>${g[1]}</span><b>${B[g[0]].length}</b></td></tr>${B[g[0]].join('')}</tbody>`).join('')}</table>
     <div class="tc-pie"><span><b>${L.length}</b> alquiler${L.length === 1 ? '' : 'es'}</span><span>Total <b>${money(sum('total'))}</b></span><span>Cobrado <b class="ok-t">${money(sum('pagado'))}</b></span><span>Te deben <b class="${debe > 0.009 ? 'wa-t' : ''}">${money(debe)}</b></span></div></div>`;
 }
+// Tabla "Por prenda" de la computadora: lo que está afuera arriba y con color; lo devuelto abajo, en gris
+function tablaPrendas(L) {
+  const h = hoy(), G = [['atr', 'Atrasadas'], ['afu', 'Afuera'], ['res', 'Por entregar'], ['fin', 'Ya devueltas']], B = {};
+  let nAfuera = 0, nTotal = 0;
+  L.forEach(a => detDe(a.id).forEach(d => {
+    const e = estadoVis(a), vuelta = d.estado === 'Devuelta' || e === 'Devuelto' || e === 'Anulado';
+    const k = vuelta ? 'fin' : e === 'Atrasado' ? 'atr' : e === 'Reservado' ? 'res' : 'afu';
+    const sal = d.salida || a.salida, pac = d.pactada || a.pactada, p = S.ix.pre[d.codigo];
+    const nt = dias(pac, h);
+    const rel = k === 'fin' ? (e === 'Anulado' ? 'anulado' : d.devueltaEl ? 'volvió ' + fc(d.devueltaEl) : 'devuelta')
+      : k === 'atr' ? `<span class="tc-tarde">${nt} ${nt === 1 ? 'día' : 'días'} tarde</span>` : k === 'res' ? 'sale ' + cuando(sal) : 'vuelve ' + cuando(pac);
+    const est = vuelta ? (e === 'Anulado' ? 'Anulado' : 'Devuelto') : e;
+    nTotal++; if (k === 'atr' || k === 'afu') nAfuera++;
+    (B[k] = B[k] || []).push(`<tr class="tr tc-${est}" onclick="ir('alquiler',${q(a.id)})">
+      <td><div class="tp-pr">${miniatura(p ? p.foto : '', p || { nombre: d.prenda })}<div class="tp-tx"><div class="tc-nom tp-n">${esc(d.prenda || (p && p.nombre) || '—')}</div><div class="tc-sub">${esc(d.codigo || '')}${p && p.talla ? ' · Talla ' + esc(p.talla) : ''}</div></div></div></td>
+      <td><div class="tc-nom">${esc(a.clienta)} <span class="tc-cod">${esc(a.id)}</span></div><div class="tc-sub">${a.telefono ? esc(a.telefono) : 'sin celular'}</div></td>
+      <td><div class="tc-f">${fc(sal)} <span class="fl">→</span> ${fc(pac)}</div><div class="tc-sub">${rel}</div></td>
+      <td>${pill(est)}</td>
+      <td class="n"><div class="tc-tot">${money(d.precio)}</div><div class="tc-sub">${r2(d.desgaste) > 0 ? '<span class="tg tg-wa">daño ' + money(d.desgaste) + '</span>' : d.obsVuelta ? esc(d.obsVuelta) : '&nbsp;'}</div></td>
+      <td class="tc-ir" aria-hidden="true">›</td></tr>`);
+  }));
+  if (!nTotal) return '<div class="empty">Sin resultados.</div>';
+  return `<div class="tclara"><table class="tc"><colgroup><col style="width:27%"><col style="width:22%"><col style="width:22%"><col style="width:12%"><col style="width:13%"><col style="width:36px"></colgroup><thead><tr><th>Prenda</th><th>Clienta</th><th>Fechas</th><th>Estado</th><th class="n">Precio</th><th></th></tr></thead>
+    ${G.filter(g => B[g[0]]).map(g => `<tbody class="g-${g[0]}"><tr class="tc-cab"><td colspan="6"><span>${g[1]}</span><b>${B[g[0]].length}</b></td></tr>${B[g[0]].join('')}</tbody>`).join('')}</table>
+    <div class="tc-pie"><span><b>${nTotal}</b> prenda${nTotal === 1 ? '' : 's'}</span><span>Afuera ahora <b>${nAfuera}</b></span>${B.fin ? `<span>Ya devueltas <b>${B.fin.length}</b></span>` : ''}</div></div>`;
+}
 function descargar() {
   const T = filasTabla();
   const celda = v => { let x = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(x) && !/^-?S\/ /.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
@@ -2300,7 +2439,7 @@ function pintarPrendas() {
   const veces = {}; if (S.porden === 'pedidas') S.d.detalle.forEach(d => { veces[d.codigo] = (veces[d.codigo] || 0) + 1; });
   const L = S.d.prendas.filter(p => (S.pf === 'Todas' ? p.estado !== 'Baja' : p.estado === S.pf) && (!t || norm([p.id, p.nombre, p.tipo, p.talla, p.color, p.notas].join(' ')).indexOf(t) >= 0)).sort((x, y) => S.porden === 'pedidas' ? (veces[y.id] || 0) - (veces[x.id] || 0) || String(x.nombre).localeCompare(String(y.nombre)) : String(x.nombre).localeCompare(String(y.nombre)));
   box.innerHTML = L.length ? L.map(p => { const cp = conPrenda(p.id);
-    return `<div class="fila" onclick="ir('prenda',${q(p.id)})">${miniatura(p.foto)}<div class="tx"><div class="b">${esc(p.nombre)}</div>
+    return `<div class="fila" onclick="ir('prenda',${q(p.id)})">${miniatura(p.foto, p)}<div class="tx"><div class="b">${esc(p.nombre)}</div>
       <div class="mut">${cp.fuera ? 'Con ' + esc(nombre1(cp.fuera.clienta)) + ' hasta ' + fc(cp.fuera.pactada) : cp.proximas.length ? 'Reservada ' + cuando(cp.proximas[0].salida) : esc([p.talla && 'T. ' + p.talla, p.color].filter(Boolean).join(' · ') || p.tipo)}</div></div>
       <div style="text-align:right;flex:none"><div class="b">${money(p.precio)}</div>${p.estado !== 'Disponible' ? pill(p.estado) : ''}</div></div>`; }).join('')
     : `<div class="empty">${S.d.prendas.length ? 'Sin prendas aquí.' : 'Todavía no hay prendas. Se registran solas al alquilar, o con <b>＋ Nueva</b>.'}</div>`;
@@ -2500,6 +2639,14 @@ function vAjustes() {
     <button class="link" style="margin-top:10px;color:var(--er)" onclick="desvincularEquipo()">Desvincular y borrar los datos de este equipo</button>`
       : `<div class="mut">Instala la app en la tablet o el celular para que abra aunque no haya internet. Todo lo que registres se guarda en el equipo y pasa al Sheet cuando vuelve la señal.</div>
     <button class="btn2 w" style="margin-top:8px" onclick="instalarSinInternet()">${ic('descargar')} Instalar en una tablet o celular</button>`}
+    <h2>Avisos en el celular y la PC</h2>
+    <div class="mut">Para que te enteres de las moras sin tener que entrar a la app.</div>
+    <label class="l">Telegram: llega aunque la app esté cerrada (recomendado)</label>
+    ${bloqueTelegram()}
+    <label class="l">Avisos de este equipo</label>
+    ${!avisosPosibles() ? '<div class="mut">Se activan desde la app instalada (el ícono ImaSumaq).</div>'
+      : avisosActivos() ? `<div class="note" style="background:var(--okbg);color:var(--ok)">${ic('check')} Activados en este equipo. Salen mientras la app esté abierta o minimizada.</div><button class="link" style="margin-top:6px" onclick="apagarAvisosEquipo()">Apagar en este equipo</button>`
+      : `<div class="mut">Salen en la barra de notificaciones mientras la app esté abierta o minimizada.</div><button class="btn2 w" style="margin-top:8px" onclick="activarAvisosEquipo()">Activar avisos en este equipo</button>`}
     <h2>Aviso diario por correo</h2>
     <div class="g2"><div><label class="l">Hora (0 a 23)</label><input id="a-h" inputmode="numeric" value="${esc(c.hora_aviso)}"></div><div></div></div>
     <label class="l">Correos que lo reciben (vacío = el de esta cuenta)</label><input id="a-ca" value="${esc(c.correos_aviso)}" placeholder="ella@gmail.com, tu@gmail.com">
