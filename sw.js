@@ -1,7 +1,22 @@
 // Guarda la app en el equipo para que abra sin internet. Cada versión nueva reemplaza a la anterior
 // (las fotos guardadas, en 'fotos-imasumaq', se conservan).
-const V = 'imasumaq-3d9f496af9';
+const V = 'imasumaq-e2d2337580';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icono-192.png', './icono-512.png', './icono-mask.png'];
+// Aviso diario: Google despierta al equipo; aquí se pide el texto a la tienda y se muestra en la barra de notificaciones
+const API = 'https://script.google.com/macros/s/AKfycbxMoS8Q2j0HeRsQyoSwEsimvxNBnM3EBzF7c_gijGb9ejkfBgr0UlaDyLxI5JAK-J2gRw/exec';
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    let titulo = 'ImaSumaq', cuerpo = 'Toca para ver lo pendiente de hoy.';
+    try {
+      const r = await (await caches.open('alq-cfg')).match('cfg'), cfg = r ? await r.json() : null;
+      if (cfg && cfg.clave) {
+        const j = await (await fetch(API, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave: cfg.clave, fn: 'avisoPush', args: [] }) })).json();
+        if (j && j.ok) { titulo = j.ok.titulo; cuerpo = j.ok.cuerpo; }
+      }
+    } catch (x) { }
+    await self.registration.showNotification(titulo, { body: cuerpo, tag: 'imasumaq-dia', renotify: true, icon: 'icono-192.png', badge: 'icono-192.png' });
+  })());
+});
 // Tocar un aviso abre la app (o la trae al frente si ya está abierta)
 self.addEventListener('notificationclick', e => {
   e.notification.close();

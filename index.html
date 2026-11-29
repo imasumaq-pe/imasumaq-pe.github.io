@@ -22,6 +22,8 @@ window.ES_APP = true;
     if (m2) { try { localStorage.setItem('alq_clave', m2[1]); } catch (e) { } location.replace(location.pathname); }
   });
   function clave() { try { return localStorage.getItem('alq_clave') || ''; } catch (e) { return ''; } }
+  // El aviso diario llega aunque la app esté cerrada: el trabajador de fondo necesita la llave para pedir el texto
+  try { if (window.caches && clave()) caches.open('alq-cfg').then(function (c) { return c.put('cfg', new Response(JSON.stringify({ clave: clave() }))); }).catch(function () { }); } catch (e) { }
   function llamarApi(fn, args) {
     if (!clave()) return Promise.reject(new Error('CLAVE: este equipo no está vinculado con la tienda.'));
     var ctl = window.AbortController ? new AbortController() : null;
@@ -659,7 +661,7 @@ table.tc .tp-pr .thumb.vacia{display:grid;place-items:center}
 .tp-tx{min-width:0}
 .thumb.vacia.tinte{background:color-mix(in srgb,var(--t) 15%,var(--card));color:var(--t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t) 22%,transparent)}
 .thumb.vacia.tinte .i{opacity:1}
-.grupo.g-fin .fila{opacity:.62}
+.grupo.g-fin .fila .b{color:var(--tx2);font-weight:550}.grupo.g-fin .fila .badge{filter:saturate(0);opacity:.7}
 .grupo.g-fin .fila .pill{background:transparent;box-shadow:inset 0 0 0 1px var(--bd2);color:var(--tx2)}
 /* v32 · Paso 2: fechas en botones parejos */
 .q2{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:22px 0 9px;font-size:15px;font-weight:700;color:var(--tx)}
@@ -974,7 +976,13 @@ function fotoPorGoogle(img, id) { img.onerror = null; img.src = VACIA; img.datas
 const COLORES_PRENDA = [['guinda|vino|burdeo', '#7a1f3d'], ['rojo|carmes', '#d0344c'], ['rosa|fucsia|magenta', '#d9658f'], ['celeste|turquesa', '#3f9fd8'], ['azul|marino', '#3557a8'],
   ['verde|esmeralda|menta', '#2f8a58'], ['amarill|mostaza', '#c99a12'], ['dorad|oro', '#b8901f'], ['naranja|coral', '#d9702a'], ['morad|lila|lavanda|violeta', '#7d4fbf'],
   ['platead|plata|gris', '#7c8794'], ['negr', '#2b2b2e'], ['beige|nude|crema|perla|marfil|champ', '#a88a63'], ['blanc', '#9a9a9a'], ['marr|chocolate|caf', '#7a5232']];
-function tintePrenda(p) { const t = norm(p ? (p.color || '') + ' ' + (p.nombre || '') : ''); const c = t && COLORES_PRENDA.find(x => new RegExp(x[0]).test(t)); return c ? c[1] : ''; }
+const COLORES_RX = COLORES_PRENDA.map(x => [new RegExp(x[0]), x[1]]), TINTES = new Map();
+function tintePrenda(p) {
+  const k = p ? (p.color || '') + '|' + (p.nombre || '') : ''; if (!k) return '';
+  if (TINTES.has(k)) return TINTES.get(k);
+  const t = norm(k), c = COLORES_RX.find(x => x[0].test(t)), v = c ? c[1] : '';
+  if (TINTES.size < 3000) TINTES.set(k, v); return v;
+}
 function miniatura(url, p) {
   if (esData(url)) return `<img class="thumb" src="${url}" alt="Foto de la prenda">`;
   const id = driveId(url);
@@ -1519,6 +1527,7 @@ async function mostrarAviso(titulo, cuerpo, tag) {
 }
 function avisosEquipo(forzar) {
   if (!S.d || !avisosActivos()) return;
+  try { if (localStorage.getItem('alq_push') === '1' && !forzar) return; } catch (e) { }
   const h = hoy(), A = S.d.alquileres, nom = a => String(a.clienta || '').trim().split(/\s+/)[0];
   const atr = A.filter(a => a.estado === 'Entregado' && a.pactada < h), vuel = A.filter(a => a.estado === 'Entregado' && a.pactada === h), ent = A.filter(a => a.estado === 'Reservado' && a.salida <= h);
   const avisar = (tipo, L, titulo, cuerpo) => {
@@ -1535,18 +1544,50 @@ function avisosEquipo(forzar) {
   avisar('hoy', hoyL, `📅 Para hoy: ${hoyL.length} ${hoyL.length === 1 ? 'pendiente' : 'pendientes'}`,
     vuel.map(a => `${nom(a)} devuelve hoy`).concat(ent.map(a => `Entregar a ${nom(a)}`)).join('\n'));
 }
+const b64aBytes = t => { t = String(t).replace(/-/g, '+').replace(/_/g, '/'); const r = atob(t + '==='.slice((t.length + 3) % 4)); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+const bytesAB64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/[+]/g, '-').replace(/[/]/g, '_').replace(/=+$/, '');
+function nombreEquipo() { const u = navigator.userAgent; return /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? 'Celular Android' : 'Tablet Android') : /Windows/.test(u) ? 'PC Windows' : /Mac/.test(u) ? 'Mac' : 'Equipo'; }
+// Registra este equipo para que Google lo despierte con el aviso diario aunque la app esté cerrada
+async function suscribirPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+  const reg = await navigator.serviceWorker.ready;
+  const { clave } = await llamar('pushClave');
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && (!sub.options.applicationServerKey || bytesAB64(sub.options.applicationServerKey) !== clave)) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) });
+  await llamar('guardarPush', { endpoint: sub.endpoint, equipo: nombreEquipo() });
+  try { localStorage.setItem('alq_push', '1'); } catch (e) { }
+  return true;
+}
 async function activarAvisosEquipo() {
   if (!avisosPosibles()) { toast('Este navegador no permite avisos. Usa la app instalada (Chrome).', true, 7000); return; }
   let p = Notification.permission;
   if (p !== 'granted') p = await Notification.requestPermission();
   if (p !== 'granted') { toast('No diste permiso. En Chrome: candado junto a la dirección → Notificaciones → Permitir.', true, 9000); render(); return; }
   try { localStorage.setItem('alq_avisos', '1'); localStorage.removeItem('alq_av_atr'); localStorage.removeItem('alq_av_hoy'); } catch (e) { }
-  mostrarAviso('✅ Avisos activados', 'Aquí te avisaré de atrasos, entregas y devoluciones de hoy.', 'prueba');
-  setTimeout(() => avisosEquipo(true), 1200);
-  toast('Avisos activados en este equipo'); render();
+  cargando(true, '');
+  let push = false;
+  try { push = navigator.onLine !== false && await suscribirPush(); } catch (e) { push = false; }
+  finally { cargando(false); }
+  if (push) { mostrarAviso('✅ Avisos activados', `Cada día a las ${cfg().hora_aviso}:00 te aviso de moras, entregas y devoluciones, aunque la app esté cerrada.`, 'prueba'); toast('Avisos activados en este equipo'); }
+  else { try { localStorage.setItem('alq_push', '0'); } catch (e) { } mostrarAviso('✅ Avisos activados', 'Te aviso de moras y pendientes mientras la app esté abierta o minimizada.', 'prueba'); setTimeout(() => avisosEquipo(true), 1200); toast('Avisos activados (solo con la app abierta en este equipo)', false, 6000); }
+  render();
 }
-function apagarAvisosEquipo() { try { localStorage.setItem('alq_avisos', '0'); } catch (e) { } toast('Avisos apagados en este equipo'); render(); }
+async function apagarAvisosEquipo() {
+  try { localStorage.setItem('alq_avisos', '0'); localStorage.setItem('alq_push', '0'); } catch (e) { }
+  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { llamar('quitarPush', sub.endpoint).catch(() => { }); await sub.unsubscribe(); } } catch (e) { }
+  toast('Avisos apagados en este equipo'); render();
+}
+async function probarAvisos() {
+  if (navigator.onLine === false) { toast('Necesitas internet para probar.', true); return; }
+  cargando(true, '');
+  try { const r = await llamar('probarPush'); toast(`Aviso enviado a ${r.equipos} equipo${r.equipos === 1 ? '' : 's'}. Llega en unos segundos.`, false, 7000); }
+  catch (e) { toast(String(e && e.message || e).replace(/^(Error|Exception):\s*/, ''), true, 8000); }
+  finally { cargando(false); }
+}
 setInterval(() => avisosEquipo(), 30 * 60 * 1000);
+// Al abrir: si los avisos están activos, renueva el registro de este equipo (por si el navegador lo cambió)
+setTimeout(() => { try { if (avisosActivos() && localStorage.getItem('alq_push') === '1' && navigator.onLine !== false) suscribirPush().catch(() => { }); } catch (e) { } }, 8000);
 // ─────────── avisos por Telegram (llegan aunque la app esté cerrada) ───────────
 function bloqueTelegram() {
   const bot = S.d && S.d.telegram;
@@ -2640,13 +2681,11 @@ function vAjustes() {
       : `<div class="mut">Instala la app en la tablet o el celular para que abra aunque no haya internet. Todo lo que registres se guarda en el equipo y pasa al Sheet cuando vuelve la señal.</div>
     <button class="btn2 w" style="margin-top:8px" onclick="instalarSinInternet()">${ic('descargar')} Instalar en una tablet o celular</button>`}
     <h2>Avisos en el celular y la PC</h2>
-    <div class="mut">Para que te enteres de las moras sin tener que entrar a la app.</div>
-    <label class="l">Telegram: llega aunque la app esté cerrada (recomendado)</label>
-    ${bloqueTelegram()}
-    <label class="l">Avisos de este equipo</label>
-    ${!avisosPosibles() ? '<div class="mut">Se activan desde la app instalada (el ícono ImaSumaq).</div>'
-      : avisosActivos() ? `<div class="note" style="background:var(--okbg);color:var(--ok)">${ic('check')} Activados en este equipo. Salen mientras la app esté abierta o minimizada.</div><button class="link" style="margin-top:6px" onclick="apagarAvisosEquipo()">Apagar en este equipo</button>`
-      : `<div class="mut">Salen en la barra de notificaciones mientras la app esté abierta o minimizada.</div><button class="btn2 w" style="margin-top:8px" onclick="activarAvisosEquipo()">Activar avisos en este equipo</button>`}
+    ${!avisosPosibles() ? '<div class="mut">Se activan desde la app instalada (el ícono ImaSumaq), en cada celular o PC donde quieras recibirlos.</div>'
+      : avisosActivos() ? `<div class="note" style="background:var(--okbg);color:var(--ok)">${ic('check')} Activados en este equipo. ${(() => { try { return localStorage.getItem('alq_push') === '1'; } catch (e) { return false; } })() ? `Cada día a las ${esc(cfg().hora_aviso)}:00 te llega el aviso de moras, entregas y devoluciones, aunque la app esté cerrada.` : 'Salen mientras la app esté abierta o minimizada.'}</div>
+        <div class="g2" style="margin-top:8px"><button class="btn2" onclick="probarAvisos()">Probar aviso</button><button class="btn2" onclick="apagarAvisosEquipo()">Apagar aquí</button></div>`
+      : `<div class="mut">Te llega un aviso a la barra de notificaciones con las moras (atrasos), lo que entregas y lo que te devuelven hoy, aunque la app esté cerrada. Actívalo en cada celular o PC.</div><button class="btn2 w" style="margin-top:8px" onclick="activarAvisosEquipo()">${ic('alerta')} Activar avisos en este equipo</button>`}
+    <div class="mut" style="margin-top:6px">La hora del aviso es la misma del correo diario (abajo).</div>
     <h2>Aviso diario por correo</h2>
     <div class="g2"><div><label class="l">Hora (0 a 23)</label><input id="a-h" inputmode="numeric" value="${esc(c.hora_aviso)}"></div><div></div></div>
     <label class="l">Correos que lo reciben (vacío = el de esta cuenta)</label><input id="a-ca" value="${esc(c.correos_aviso)}" placeholder="ella@gmail.com, tu@gmail.com">
@@ -2732,6 +2771,7 @@ function desvincularEquipo() {
   if (S.cola.length) { toast('Hay ' + S.cola.length + ' cambio(s) sin enviar. Conéctate a internet y espera a que se guarden antes de desvincular.', true, 9000); return; }
   confirmar('¿Desvincular este equipo?', 'Se borran de este equipo la llave y la copia de los datos (en el Google Sheet no se borra nada). Úsalo si vas a vender o prestar la tablet o el celular.', () => {
     ['alq_clave', 'alq_datos', COLA_KEY].forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
+    try { if (window.caches) caches.delete('alq-cfg'); } catch (e) { }
     try { caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).finally(() => location.replace(location.pathname)); } catch (e) { location.replace(location.pathname); }
   });
 }
