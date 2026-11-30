@@ -1586,8 +1586,28 @@ async function probarAvisos() {
   finally { cargando(false); }
 }
 setInterval(() => avisosEquipo(), 30 * 60 * 1000);
-// Al abrir: si los avisos están activos, renueva el registro de este equipo (por si el navegador lo cambió)
-setTimeout(() => { try { if (avisosActivos() && localStorage.getItem('alq_push') === '1' && navigator.onLine !== false) suscribirPush().catch(() => { }); } catch (e) { } }, 8000);
+// Los avisos vienen encendidos: en la app instalada, si el equipo ya dio permiso, se activan solos;
+// si no, Inicio muestra un cartel para activarlos con un toque (el navegador exige ese toque).
+function bannerAvisos() {
+  if (!avisosPosibles() || avisosActivos()) return '';
+  try { if (localStorage.getItem('alq_av_luego') === hoy()) return ''; } catch (e) { }
+  const bloqueado = Notification.permission === 'denied';
+  return `<div class="note" style="display:flex;gap:10px;align-items:flex-start;background:var(--card);color:var(--tx);border:1.5px solid var(--bd)">
+    <span style="font-size:22px;line-height:1">🔔</span><div style="flex:1">
+    <b>Activa los avisos en este ${/Mobile|Android|iPhone/.test(navigator.userAgent) ? 'celular' : 'equipo'}</b>
+    <div class="mut" style="margin:2px 0 8px">${bloqueado ? 'Están bloqueados. Abre la información de la app (o el candado junto a la dirección) → Notificaciones → Permitir. Luego toca el botón.' : 'Te llega a la barra de notificaciones quién recoge, quién devuelve hoy y quién está atrasado, aunque la app esté cerrada.'}</div>
+    <div class="row" style="gap:14px"><button class="btn2" style="padding:8px 14px" onclick="activarAvisosEquipo()">${bloqueado ? 'Ya los permití' : 'Activar avisos'}</button>
+    <button class="lnk" onclick="try{localStorage.setItem('alq_av_luego',hoy())}catch(e){};render()">Ahora no</button></div></div></div>`;
+}
+setTimeout(() => {
+  try {
+    if (!avisosPosibles() || navigator.onLine === false) return;
+    if (Notification.permission === 'granted' && localStorage.getItem('alq_avisos') === null) {
+      localStorage.setItem('alq_avisos', '1');
+      suscribirPush().catch(() => { try { localStorage.setItem('alq_push', '0'); } catch (e) { } }).then(() => { if (S.vista === 'inicio' || S.vista === 'ajustes') render(); });
+    } else if (avisosActivos() && localStorage.getItem('alq_push') === '1') suscribirPush().catch(() => { }); // renueva el registro por si el navegador lo cambió
+  } catch (e) { }
+}, 8000);
 // ─────────── avisos por Telegram (llegan aunque la app esté cerrada) ───────────
 function bloqueTelegram() {
   const bot = S.d && S.d.telegram;
@@ -1833,7 +1853,7 @@ function vInicio() {
   return `<div class="inicio">${esApple() ? `<div class="h-fecha" style="grid-column:1/-1"><div class="fecha-mini">${DIAS_L[f.getDay()]} ${f.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][f.getMonth()]}</div><h1 class="gran-titulo">${f.getHours() < 12 ? 'Buenos días' : f.getHours() < 19 ? 'Buenas tardes' : 'Buenas noches'}</h1></div>` : `<div class="mut h-fecha" style="margin-bottom:10px;font-size:15px">Hoy es ${DIAS_L[f.getDay()]} ${pad(f.getDate())}/${pad(f.getMonth() + 1)}</div>`}
   <div class="h-acc"><button class="grande pri" onclick="ir('nuevo')">${ic('nuevo')}Nuevo alquiler</button>
   <div class="g2"><button class="grande" style="font-size:16px;padding:14px" onclick="ir('devolucion')">${ic('devolucion')}Devolución</button><button class="grande" style="font-size:16px;padding:14px" onclick="ir('pago')">${ic('cobrar')}Cobrar</button></div></div>
-  <div class="h-hoy">${alertas.map(t => `<div class="warn row" style="align-items:flex-start">${ic('alerta')}<span>${esc(t)}</span></div>`).join('')}
+  <div class="h-hoy">${bannerAvisos()}${alertas.map(t => `<div class="warn row" style="align-items:flex-start">${ic('alerta')}<span>${esc(t)}</span></div>`).join('')}
   <div class="card" style="padding:4px 12px">
     <div class="row sp" style="padding:10px 4px 4px"><h2 style="margin:0;font-size:17px">Para hoy${esApple() && hoyLista.length ? ` <span class="h2n">${hoyLista.length}</span>` : ''}</h2>${esApple() ? '' : `<span class="mut">${hoyLista.length || ''}</span>`}</div>
     ${hoyLista.length ? hoyLista.join('') : '<div class="mut" style="padding:8px 4px 14px">Nada pendiente para hoy. 🎉</div>'}
